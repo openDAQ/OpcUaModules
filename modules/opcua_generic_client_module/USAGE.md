@@ -16,23 +16,28 @@ auto device = instance.addDevice("daq.opcua.generic://192.168.1.50:4840");
 Connection string: `daq.opcua.generic://<host>[:<port>][/<path>]` — port defaults to `4840`, path to
 empty. IPv6 hosts go in brackets: `daq.opcua.generic://[::1]:4840`.
 
-To connect with settings, take the default config of the device type and pass it along:
+To connect with settings, create the add-device config, set the credential through its authentication
+config and the connection settings through its type config:
 
 ```cpp
-PropertyObjectPtr config = instance.createDefaultAddDeviceConfig();
-PropertyObjectPtr opcuaSetting = config.getPropertyValue("Device.OPCUAGeneric");
-opcuaSetting.setPropertyValue("Username", "operator");
-opcuaSetting.setPropertyValue("Password", "secret");
-auto device = instance.addDevice("daq.opcua.generic://192.168.1.50:4840", config);
+const auto connectionString = "daq.opcua.generic://192.168.1.50:4840";
+AddDeviceConfigPtr config = instance.createAddDeviceConfig(DeviceInfo(connectionString));
+AuthenticationConfigPtr authConfig = config.getAuthenticationConfig();
+authConfig.setAuthenticationMethod(StandardUserNamePasswordId);
+authConfig.setSuppliedCredential(Dict<IString, IString>({{"UserName", "operator"}, {"Password", "secret"}}));
+config.getTypeConfig().setPropertyValue("LocalId", "line1_press");
+auto device = instance.addDevice(connectionString, config);
 device.setPropertyValue("DefaultTimestampMode", 3);   // LocalSystemTimestamp for the blocks added below
 ```
+
+The device type supports the `Anonymous` (default) and `UserNamePassword` authentication methods.
 
 ### Connection config
 
 | Property | Type | Default |
 |---|---|---|
-| `Username` | String | `""` |
-| `Password` | String | `""` |
+| `Username` | String | `""` — deprecated |
+| `Password` | String | `""` — deprecated |
 | `LocalId` | String | `""` |
 | `DeviceNodeIDType` | Selection | `1` — `String` |
 | `DeviceNodeIDString` | String | `""` |
@@ -55,11 +60,10 @@ it has been created, at any time.
 
 ---
 
-**`Username` / `Password`** — how the client authenticates when it opens the OPC UA session.
-
-An empty `Username` means an **anonymous** session, and `Password` is then ignored entirely — a
-password on its own never reaches the server. A non-empty `Username` switches the endpoint to a
-username/password identity token.
+**`Username` / `Password`** — deprecated: supply the credential through the authentication config
+instead (see above). The module takes the credentials of the login parameters only; values set here
+reach it only as the openDAQ module manager converts a legacy config into the authentication config —
+a non-empty `Username` selects `UserNamePassword`, an empty one keeps the session anonymous.
 
 ---
 

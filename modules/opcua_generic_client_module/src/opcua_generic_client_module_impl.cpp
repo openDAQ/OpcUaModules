@@ -75,11 +75,11 @@ DictPtr<IString, IDeviceType> OpcUaGenericClientModule::onGetAvailableDeviceType
     return result;
 }
 
-DevicePtr OpcUaGenericClientModule::onCreateDevice(const StringPtr& connectionString,
-                                            const ComponentPtr& parent,
-                                            const PropertyObjectPtr& config)
+DevicePtr OpcUaGenericClientModule::onCreateDevice(const StringPtr& /*connectionString*/,
+                                                   const ComponentPtr& /*parent*/,
+                                                   const PropertyObjectPtr& /*config*/)
 {
-    return createDeviceInternal(connectionString, parent, config, nullptr);
+    DAQ_THROW_EXCEPTION(NotImplementedException, "OPC UA generic devices are created through createAuthenticatedDevice");
 }
 
 DevicePtr OpcUaGenericClientModule::onCreateAuthenticatedDevice(const StringPtr& connectionString,
@@ -87,16 +87,10 @@ DevicePtr OpcUaGenericClientModule::onCreateAuthenticatedDevice(const StringPtr&
                                                                 const PropertyObjectPtr& config,
                                                                 const LoginParametersPtr& loginParameters)
 {
-    return createDeviceInternal(connectionString, parent, config, loginParameters);
-}
-
-DevicePtr OpcUaGenericClientModule::createDeviceInternal(const StringPtr& connectionString,
-                                                         const ComponentPtr& parent,
-                                                         const PropertyObjectPtr& config,
-                                                         const LoginParametersPtr& loginParameters)
-{
     if (!connectionString.assigned())
         DAQ_THROW_EXCEPTION(ArgumentNullException);
+    if (!loginParameters.assigned())
+        DAQ_THROW_EXCEPTION(ArgumentNullException, "Login parameters are not assigned.");
 
     auto configPtr = config.assigned() ? populateDefaultConfig(config) : createDefaultConfig();
 
@@ -115,10 +109,8 @@ DevicePtr OpcUaGenericClientModule::createDeviceInternal(const StringPtr& connec
     // on what the server reports (servers often keep default values).
     const std::string userSpecifiedLocalId = configPtr.getPropertyValue(PROPERTY_NAME_OPCUA_DEVICE_LOCAL_ID);
 
-    // Login parameters are only assigned on the authenticated path (`createAuthenticatedDevice`).
-    // Without them, the plain `createDevice` is used (e.g. by an older module manager) - backward compatibility
-    // with credentials passed via the "Username"/"Password" config properties.
-    const auto credentials = loginParameters.assigned() ? GetLoginCredentials(loginParameters) : ParseConfigCredentials(configPtr);
+    // The credentials come from the login parameters only - the "Username"/"Password" config properties are ignored
+    const auto credentials = GetLoginCredentials(loginParameters);
     // no credentials - anonymous connection
     const std::string username = credentials.hasKey("UserName") ? credentials.get("UserName").toStdString() : "";
     const std::string password = credentials.hasKey("Password") ? credentials.get("Password").toStdString() : "";
@@ -295,30 +287,6 @@ OpcUaGenericClientModule::DeviceInfoList OpcUaGenericClientModule::readDeviceInf
         return {};
     }
     return readDeviceInfoFromRootDevice(client, deviceSetDeviceNodeId);
-}
-
-DictPtr<IString, IString> OpcUaGenericClientModule::ParseConfigCredentials(const PropertyObjectPtr& config)
-{
-    auto credentials = Dict<IString, IString>();
-    if (!config.assigned())
-        return credentials;
-
-    const StringPtr username = config.hasProperty(PROPERTY_NAME_OPCUA_USERNAME) ? StringPtr(config.getPropertyValue(PROPERTY_NAME_OPCUA_USERNAME)) : StringPtr("");
-    const StringPtr password = config.hasProperty(PROPERTY_NAME_OPCUA_PASSWORD) ? StringPtr(config.getPropertyValue(PROPERTY_NAME_OPCUA_PASSWORD)) : StringPtr("");
-
-    if (username.getLength() == 0)
-    {
-        // a password without a user name is a misconfiguration, not an anonymous connection request
-        if (password.getLength() > 0)
-            DAQ_THROW_EXCEPTION(GeneralErrorException, "The \"Password\" config property is set, but \"Username\" is empty - a user name is required for a password-based connection");
-
-        // no user name - anonymous connection
-        return credentials;
-    }
-
-    credentials.set("UserName", username);
-    credentials.set("Password", password);
-    return credentials;
 }
 
 DictPtr<IString, IString> OpcUaGenericClientModule::GetLoginCredentials(const LoginParametersPtr& loginParameters)
@@ -808,8 +776,12 @@ DeviceTypePtr OpcUaGenericClientModule::createDeviceType()
 PropertyObjectPtr OpcUaGenericClientModule::createDefaultConfig()
 {
     auto defaultConfig = PropertyObject();
-    defaultConfig.addProperty(StringProperty(PROPERTY_NAME_OPCUA_USERNAME, DEFAULT_OPCUA_USERNAME));
-    defaultConfig.addProperty(StringProperty(PROPERTY_NAME_OPCUA_PASSWORD, DEFAULT_OPCUA_PASSWORD));
+    defaultConfig.addProperty(StringPropertyBuilder(PROPERTY_NAME_OPCUA_USERNAME, DEFAULT_OPCUA_USERNAME)
+                                  .setDescription("Deprecated: supply the credential through the authentication config instead")
+                                  .build());
+    defaultConfig.addProperty(StringPropertyBuilder(PROPERTY_NAME_OPCUA_PASSWORD, DEFAULT_OPCUA_PASSWORD)
+                                  .setDescription("Deprecated: supply the credential through the authentication config instead")
+                                  .build());
     {
         auto builder = StringPropertyBuilder(PROPERTY_NAME_OPCUA_DEVICE_LOCAL_ID, String(""))
                            .setDescription("Specifies a local ID for the device. This is used to identify the device within the parent "

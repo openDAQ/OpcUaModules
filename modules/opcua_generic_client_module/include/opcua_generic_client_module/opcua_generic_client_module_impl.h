@@ -53,11 +53,6 @@ private:
 
     using DeviceInfoList = std::vector<std::pair<std::string, opcua::OpcUaVariant>>;
 
-    DevicePtr createDeviceInternal(const StringPtr& connectionString,
-                                   const ComponentPtr& parent,
-                                   const PropertyObjectPtr& config,
-                                   const LoginParametersPtr& loginParameters);
-    static DictPtr<IString, IString> ParseConfigCredentials(const PropertyObjectPtr& config);
     static DictPtr<IString, IString> GetLoginCredentials(const LoginParametersPtr& loginParameters);
 
     static ParsedConnectionInfo formConnectionString(const StringPtr& connectionString);
