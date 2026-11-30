@@ -1,7 +1,6 @@
 #include <coreobjects/exceptions.h>
 #include <opendaq/authentication_method_factory.h>
 #include <opcua_generic_client_module/module_dll.h>
-#include <opendaq/component_type_private_ptr.h>
 #include <opendaq/config_provider_factory.h>
 #include <opendaq/device_info_factory.h>
 #include <opendaq/instance_factory.h>
@@ -143,13 +142,11 @@ TEST_F(GenericOpcuaClientAuthenticationTest, DeviceTypeAuthenticationMethods)
 {
     const auto deviceType = instance.getAvailableDeviceTypes().get(DeviceTypeId);
 
-    const auto methods = deviceType.asPtr<IComponentTypePrivate>().getSupportedAuthenticationMethods();
-    ASSERT_EQ(methods.getCount(), 2u);
-    ASSERT_TRUE(methods.hasKey(StandardAnonymousId));
-    ASSERT_TRUE(methods.hasKey(StandardUserNamePasswordId));
+    const auto authConfig = deviceType.createAuthenticationConfig();
+    ASSERT_EQ(authConfig.getAuthenticationMethods().getKeyList(), List<IString>(StandardAnonymousId, StandardUserNamePasswordId));
 
     // "Anonymous" is added first, so it is the default selection
-    ASSERT_EQ(deviceType.createAuthenticationConfig().getSelectedAuthenticationMethod().getId(), StandardAnonymousId);
+    ASSERT_EQ(authConfig.getSelectedAuthenticationMethod().getId(), StandardAnonymousId);
 }
 
 TEST_P(GenericOpcuaClientAuthenticationConfigTest, AnonymousProhibited)
