@@ -143,10 +143,10 @@ TEST_F(GenericOpcuaClientAuthenticationTest, DeviceTypeAuthenticationMethods)
     const auto deviceType = instance.getAvailableDeviceTypes().get(DeviceTypeId);
 
     const auto authConfig = deviceType.createAuthenticationConfig();
-    ASSERT_EQ(authConfig.getAuthenticationMethods().getKeyList(), List<IString>(StandardAnonymousId, StandardUserNamePasswordId));
+    ASSERT_EQ(authConfig.getAvailableAuthenticationMethods().getKeyList(), List<IString>(StandardAnonymousId, StandardUserNamePasswordId));
 
     // "Anonymous" is added first, so it is the default selection
-    ASSERT_EQ(authConfig.getSelectedAuthenticationMethod().getId(), StandardAnonymousId);
+    ASSERT_EQ(authConfig.getAuthenticationMethod().getId(), StandardAnonymousId);
 }
 
 TEST_P(GenericOpcuaClientAuthenticationConfigTest, AnonymousProhibited)
