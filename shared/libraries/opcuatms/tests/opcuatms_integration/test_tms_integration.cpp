@@ -664,19 +664,21 @@ TEST_F(TmsIntegrationTest, ConnectedClientInfoHasAddressAndHostname)
     TmsClient tmsClient(device.getContext(), nullptr, OPC_URL);
     ASSERT_NO_THROW(tmsClient.connect());
 
-    const auto clients = device.getInfo().getConnectedClientsInfo();
-
     ConnectedClientInfoPtr opcuaClient;
-    for (const auto& client : clients)
+    const auto findOpcUaClient = [&device, &opcuaClient]
     {
-        if (client.getProtocolName() == "OpenDAQOPCUA")
+        for (const auto& client : device.getInfo().getConnectedClientsInfo())
         {
-            opcuaClient = client;
-            break;
+            if (client.getProtocolName() == "OpenDAQOPCUA")
+            {
+                opcuaClient = client;
+                return true;
+            }
         }
-    }
+        return false;
+    };
 
-    ASSERT_TRUE(opcuaClient.assigned()) << "No connected client with protocolName 'OpenDAQOPCUA' found";
+    ASSERT_TRUE(waitUntil(findOpcUaClient)) << "No connected client with protocolName 'OpenDAQOPCUA' found";
     ASSERT_FALSE(opcuaClient.getAddress().getLength() == 0) << "Client address must not be empty";
     ASSERT_FALSE(opcuaClient.getHostName().getLength() == 0) << "Client hostname must not be empty";
 }
