@@ -6,7 +6,6 @@
 #include <open62541/plugin/log_stdout.h>
 #include <algorithm>
 #include <cassert>
-#include <future>
 #include <coreobjects/authentication_provider_factory.h>
 #include <coreobjects/exceptions.h>
 #include "server/ua_server_internal.h"
@@ -120,36 +119,24 @@ void OpcUaServer::start()
     UA_StatusCode retval = UA_Server_run_startup(server);
     CheckStatusCodeException(retval, "Failed to start server");
 
+    clientCallbackExecutor.start();
     ThreadEx::start();
 }
 
 void OpcUaServer::stop()
 {
     ThreadEx::stop();
-    waitForPendingClientInfoFutures();
+    // Before shutdownServer(): the sessions it closes must not reach the disconnected handler.
+    clientCallbackExecutor.stop();
     shutdownServer();
 }
 
-void OpcUaServer::waitForPendingClientInfoFutures()
+OpcUaServer::ClientConnectionInfo OpcUaServer::resolveClientInfo(const std::string& clientId,
+                                                                 const sockaddr_storage& addr,
+                                                                 const socklen_t addrLen)
 {
-    std::future<void> chain;
-    {
-        std::lock_guard<std::mutex> lock(clientInfoChainMutex);
-        clientInfoChainWaiting.clear();
-        chain = std::move(clientInfoChain);
-    }
-    if (chain.valid())
-        chain.wait();
-}
-
-void OpcUaServer::processClientInfo(ClientConnectionInfo& info,
-                                    const sockaddr_storage& addr,
-                                    socklen_t addrLen)
-{
-    const OnSetClientInfoCallback handler = clientInfoHandler;
-    if (!handler)
-        return;
-
+    ClientConnectionInfo info;
+    info.clientId = clientId;
     const auto* sockAddr = reinterpret_cast<const struct sockaddr*>(&addr);
     char ipBuf[NI_MAXHOST] = {};
     char hostBuf[NI_MAXHOST] = {};
@@ -157,46 +144,16 @@ void OpcUaServer::processClientInfo(ClientConnectionInfo& info,
         info.address = ipBuf;
     if (getnameinfo(sockAddr, addrLen, hostBuf, sizeof(hostBuf), nullptr, 0, 0) == 0)
         info.hostname = hostBuf;
-    handler(info);
+    return info;
 }
 
-void OpcUaServer::continueClientInfoChain()
-{
-    while (true)
-    {
-        std::function<void()> task;
-        {
-            std::lock_guard<std::mutex> lock(clientInfoChainMutex);
-            if (clientInfoChainWaiting.empty())
-                return;
-            task = std::move(clientInfoChainWaiting.front());
-            clientInfoChainWaiting.pop_front();
-        }
-        task();
-    }
-}
-
-void OpcUaServer::scheduleClientInfoChainTask(std::function<void()> task)
-{
-    std::lock_guard<std::mutex> lock(clientInfoChainMutex);
-    const bool chainRunning = !clientInfoChainWaiting.empty() ||
-                              (clientInfoChain.valid() &&
-                               clientInfoChain.wait_for(std::chrono::seconds(0)) != std::future_status::ready);
-    clientInfoChainWaiting.push_back(std::move(task));
-    if (!chainRunning)
-        clientInfoChain = std::async(std::launch::async, [this]() { continueClientInfoChain(); });
-}
-
-void OpcUaServer::scheduleClientInfoAsync(ClientConnectionInfo info,
+void OpcUaServer::scheduleClientInfoAsync(const std::string& clientId,
                                           const sockaddr_storage& addr,
-                                          socklen_t addrLen)
+                                          const socklen_t addrLen)
 {
-    if (!clientInfoHandler)
-        return;
-
-    scheduleClientInfoChainTask([this, info = std::move(info), addr, addrLen]() mutable
+    clientCallbackExecutor.post([handler = clientInfoHandler, clientId, addr, addrLen]
     {
-        processClientInfo(info, addr, addrLen);
+        handler(resolveClientInfo(clientId, addr, addrLen));
     });
 }
 
@@ -730,11 +687,7 @@ UA_StatusCode OpcUaServer::activateSession(UA_Server* server,
                 struct sockaddr_storage addr{};
                 socklen_t addrLen = sizeof(addr);
                 if (getpeername(sockfd, reinterpret_cast<struct sockaddr*>(&addr), &addrLen) == 0)
-                {
-                    ClientConnectionInfo connInfo;
-                    connInfo.clientId = clientId;
-                    serverInstance->scheduleClientInfoAsync(std::move(connInfo), addr, addrLen);
-                }
+                    serverInstance->scheduleClientInfoAsync(clientId, addr, addrLen);
             }
         }
     }
@@ -756,7 +709,11 @@ void OpcUaServer::closeSession(UA_Server* server, UA_AccessControl* ac, const UA
         serverInstance->deleteSessionContextCallback(sessionContext);
 
     if (serverInstance->clientDisconnectedHandler)
-        serverInstance->clientDisconnectedHandler(OpcUaNodeId::getIdentifier(*sessionId));
+    {
+        serverInstance->clientCallbackExecutor.post(
+            [handler = serverInstance->clientDisconnectedHandler, clientId = OpcUaNodeId::getIdentifier(*sessionId)]
+            { handler(clientId); });
+    }
 }
 
 UA_StatusCode OpcUaServer::generateChildId(UA_Server* server,

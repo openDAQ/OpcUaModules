@@ -62,12 +62,7 @@ void TmsServer::start()
         }
     );
     server->setClientInfoHandler([this](const OpcUaServer::ClientConnectionInfo& connInfo) { addConnectedClientInfo(connInfo); });
-    server->setClientDisconnectedHandler(
-        [this](const std::string& clientId)
-        {
-            server->scheduleClientInfoChainTask([this, clientId]() { removeConnectedClientInfo(clientId); });
-        }
-    );
+    server->setClientDisconnectedHandler([this](const std::string& clientId) { removeConnectedClientInfo(clientId); });
     server->setAllowBrowsingNodeCallback(TmsServerObject::AllowBrowsingNodeCallback);
     server->setGetUserAccessLevelCallback(TmsServerObject::GetUserAccessLevelCallback);
     server->setGetUserRightsMaskCallback(TmsServerObject::GetUserRightsMaskCallback);
