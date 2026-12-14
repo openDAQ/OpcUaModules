@@ -8,6 +8,7 @@ set(SRC_Cpp main.cpp
             test_opcuaservernodefactory.cpp
             test_opcuaserverlock.cpp
             test_opcuasession.cpp
+            test_opcuaserialexecutor.cpp
 )
 
 add_executable(${TEST_APP} ${SRC_Cpp})
