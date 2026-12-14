@@ -5,6 +5,8 @@
 #include <opcuatms_client/tms_client.h>
 #include <opcuatms_server/tms_server.h>
 #include <opendaq/search_filter_factory.h>
+#include <atomic>
+#include <chrono>
 #include <thread>
 #include <vector>
 #include <opendaq/mock/advanced_components_setup_utils.h>
@@ -44,6 +46,20 @@ public:
         instance.addFunctionBlock("mock_fb_uid");
 
         return instance;
+    }
+
+    // The server updates the connected client info asynchronously after a session is activated or closed.
+    template <typename Condition>
+    static bool waitUntil(Condition condition)
+    {
+        const auto deadline = std::chrono::steady_clock::now() + 10s;
+        while (!condition())
+        {
+            if (std::chrono::steady_clock::now() >= deadline)
+                return false;
+            std::this_thread::sleep_for(10ms);
+        }
+        return true;
     }
 
     void SetUp() override
@@ -675,12 +691,13 @@ TEST_F(TmsIntegrationTest, RapidMultiThreadClientConnectDisconnectLeavesNoClient
     const std::string opcUrl = OPC_URL;
     constexpr int threadCount = 10;
     constexpr int connectsPerThread = 2;
+    std::atomic<int> failedConnects{0};
 
     std::vector<std::thread> threads;
     threads.reserve(threadCount);
     for (int t = 0; t < threadCount; ++t)
     {
-        threads.emplace_back([opcUrl, connectsPerThread]()
+        threads.emplace_back([opcUrl, connectsPerThread, &failedConnects]()
         {
             const auto moduleManager = ModuleManager("[[none]]");
             auto logger = Logger();
@@ -695,21 +712,27 @@ TEST_F(TmsIntegrationTest, RapidMultiThreadClientConnectDisconnectLeavesNoClient
                 }
                 catch (...)
                 {
+                    ++failedConnects;
                     return;
                 }
             }
         });
     }
-    
+
     for (auto& thread : threads)
         thread.join();
 
-    size_t opcuaClientCount = 0;
-    for (const auto& client : device.getInfo().getConnectedClientsInfo())
-    {
-        if (client.getProtocolName() == "OpenDAQOPCUA")
-            ++opcuaClientCount;
-    }
+    ASSERT_EQ(failedConnects, 0);
 
-    ASSERT_EQ(opcuaClientCount, 0u) << "Connected OpenDAQOPCUA client info must be empty after all clients disconnected";
+    const auto noOpcUaClients = [&device]
+    {
+        for (const auto& client : device.getInfo().getConnectedClientsInfo())
+        {
+            if (client.getProtocolName() == "OpenDAQOPCUA")
+                return false;
+        }
+        return true;
+    };
+
+    ASSERT_TRUE(waitUntil(noOpcUaClients)) << "Connected OpenDAQOPCUA client info must be empty after all clients disconnected";
 }
