@@ -17,10 +17,8 @@
 #pragma once
 
 #include <functional>
-#include <future>
 #include <mutex>
 #include <string>
-#include <vector>
 #include <opendaq/utils/thread_ex.h>
 #include <unordered_set>
 
@@ -29,6 +27,7 @@
 
 #include <opcuaserver/opcuaaddnodeparams.h>
 #include <opcuaserver/event_attributes.h>
+#include <opcuaserver/opcuaserialexecutor.h>
 #include <opcuaserver/opcuaservernode.h>
 #include <opcuaserver/opcuasession.h>
 #include <opcuaserver/server_event_manager.h>
@@ -86,8 +85,10 @@ public:
     void setPort(uint16_t port);
     void setAuthenticationProvider(const AuthenticationProviderPtr& authenticationProvider);
     void setClientConnectedHandler(const OnClientConnectedCallback& callback);
+
     void setClientInfoHandler(const OnSetClientInfoCallback& callback);
     void setClientDisconnectedHandler(const OnClientDisconnectedCallback& callback);
+
     void setAllowBrowsingNodeCallback(const OnAllowBrowsingNodeCallback& callback);
     void setGetUserRightsMaskCallback(const OnGetUserRightsMaskCallback& callback);
     void setGetUserAccessLevelCallback(const OnGetUserAccessLevelCallback& callback);
@@ -180,10 +181,10 @@ private:
     bool isUsernameIdentityTokenValid(const UA_UserNameIdentityToken* token, UserPtr& authorizedUser);
     bool isAnonymousIdentityTokenValid(const UA_AnonymousIdentityToken* token, UserPtr& authorizedUser);
     void createSession(const OpcUaNodeId& sessionId, const UserPtr authorizedUser, void** sessionContext);
-    void scheduleClientInfoAsync(ClientConnectionInfo info,
+    void scheduleClientInfoAsync(const std::string& clientId,
                                  const sockaddr_storage& addr,
-                                 socklen_t addrLen);
-    void waitForPendingClientInfoFutures();
+                                 const socklen_t addrLen);
+    static ClientConnectionInfo resolveClientInfo(const std::string& clientId, const sockaddr_storage& addr, const socklen_t addrLen);
 
     static UA_StatusCode activateSession(UA_Server* server,
                                          UA_AccessControl* ac,
@@ -220,8 +221,7 @@ private:
     OnClientConnectedCallback clientConnectedHandler;
     OnSetClientInfoCallback clientInfoHandler;
     OnClientDisconnectedCallback clientDisconnectedHandler;
-    std::vector<std::future<void>> pendingClientInfoFutures;
-    std::mutex pendingClientInfoFuturesMutex;
+    OpcUaSerialExecutor clientCallbackExecutor;
 };
 
 END_NAMESPACE_OPENDAQ_OPCUA

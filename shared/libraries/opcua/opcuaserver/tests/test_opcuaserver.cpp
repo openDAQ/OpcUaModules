@@ -223,12 +223,12 @@ TEST_F_OPTIONAL(OpcUaServerTest, ClientConnectTestSessionContextStopBeforeClient
 
 TEST_F(OpcUaServerTest, ClientConnectDisconnectCallbacks)
 {
+    std::promise<std::string> disconnectedClientId;
     auto server = OpcUaServer();
     server.setPort(4840);
 
     std::string clientId;
     bool clientConnected{false};
-    bool clientDisconnected{false};
     server.setClientConnectedHandler(
         [&clientId, &clientConnected](const std::string& id)
         {
@@ -236,13 +236,7 @@ TEST_F(OpcUaServerTest, ClientConnectDisconnectCallbacks)
             clientId = id;
         }
     );
-    server.setClientDisconnectedHandler(
-        [&clientId, &clientConnected, &clientDisconnected](const std::string& id)
-        {
-            if (clientConnected && id == clientId)
-                clientDisconnected = true;
-        }
-    );
+    server.setClientDisconnectedHandler([&disconnectedClientId](const std::string& id) { disconnectedClientId.set_value(id); });
 
     server.start();
 
@@ -253,7 +247,9 @@ TEST_F(OpcUaServerTest, ClientConnectDisconnectCallbacks)
     ASSERT_NE(clientId, "");
 
     UA_Client_delete(client);
-    ASSERT_TRUE(clientDisconnected);
+    auto disconnected = disconnectedClientId.get_future();
+    ASSERT_EQ(disconnected.wait_for(std::chrono::seconds(10)), std::future_status::ready);
+    ASSERT_EQ(disconnected.get(), clientId);
 
     server.stop();
 }

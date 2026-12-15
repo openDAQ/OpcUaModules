@@ -4,6 +4,7 @@ set(SOURCE_CPPS opcuaserver.cpp
                 opcuaserverlock.cpp
                 opcuasession.cpp
                 opcuataskqueue.cpp
+                opcuaserialexecutor.cpp
                 opcuaaddnodeparams.cpp
                 opcuatmstypes.cpp
                 opcuaservernode.cpp
@@ -17,6 +18,7 @@ set(SOURCE_HEADERS common.h
                    opcuaserverlock.h
                    opcuasession.h
                    opcuataskqueue.h
+                   opcuaserialexecutor.h
                    opcuatmstypes.h
                    opcuaaddnodeparams.h
                    opcuaservernode.h
