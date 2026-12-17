@@ -1,9 +1,11 @@
 #include <opcua_generic_client_module/module_dll.h>
 #include <opcua_generic_client_module/version.h>
 #include <opendaq/module_ptr.h>
+#ifndef DAQMODULES_OPCUA_SDK_3_40
 #include <opendaq/connection_params_factory.h>
 #include <opendaq/login_parameters_factory.h>
 #include <opendaq/authentication_method_factory.h>
+#endif
 #include <coretypes/common.h>
 #include <coreobjects/property_factory.h>
 #include <coreobjects/property_object_factory.h>
@@ -22,13 +24,19 @@ static ModulePtr CreateModule()
     return module;
 }
 
-static ConnectionParamsPtr anonymousParams(const ModulePtr& module, const StringPtr& connectionString)
+static DevicePtr createAnonymousDevice(const ModulePtr& module, const StringPtr& connectionString)
 {
-    return ConnectionParamsBuilder()
-        .setComponentType(module.getAvailableDeviceTypes().get("OPCUAGeneric"))
-        .setConnectionString(connectionString)
-        .setLoginParameters(LoginParametersBuilder().setAuthenticationMethod(StandardAnonymousAuthenticationMethod()).build())
-        .build();
+#ifdef DAQMODULES_OPCUA_SDK_3_40
+    return module.createDevice(connectionString, nullptr);
+#else
+    const auto loginParameters = LoginParametersBuilder().setAuthenticationMethod(StandardAnonymousAuthenticationMethod()).build();
+    const auto params = ConnectionParamsBuilder()
+                            .setComponentType(module.getAvailableDeviceTypes().get("OPCUAGeneric"))
+                            .setConnectionString(connectionString)
+                            .setLoginParameters(loginParameters)
+                            .build();
+    return module.createDevice2(nullptr, params);
+#endif
 }
 
 TEST_F(OpcUaGenericClientModuleTest, CreateModule)
@@ -83,22 +91,24 @@ TEST_F(OpcUaGenericClientModuleTest, CreateDeviceConnectionStringEmpty)
 {
     auto module = CreateModule();
 
-    ASSERT_THROW(module.createDevice2(nullptr, anonymousParams(module, "")), InvalidParameterException);
+    ASSERT_THROW(createAnonymousDevice(module, ""), InvalidParameterException);
 }
 
 TEST_F(OpcUaGenericClientModuleTest, CreateDeviceConnectionStringInvalid)
 {
     auto module = CreateModule();
 
-    ASSERT_THROW(module.createDevice2(nullptr, anonymousParams(module, "fdfdfdfdde")), InvalidParameterException);
+    ASSERT_THROW(createAnonymousDevice(module, "fdfdfdfdde"), InvalidParameterException);
 }
 
 TEST_F(OpcUaGenericClientModuleTest, CreateDeviceConnectionStringInvalidId)
 {
     auto module = CreateModule();
 
-    ASSERT_THROW(module.createDevice2(nullptr, anonymousParams(module, "daqref://devicett3axxr1")), InvalidParameterException);
+    ASSERT_THROW(createAnonymousDevice(module, "daqref://devicett3axxr1"), InvalidParameterException);
 }
+
+#ifndef DAQMODULES_OPCUA_SDK_3_40
 
 TEST_F(OpcUaGenericClientModuleTest, PlainCreateNotImplemented)
 {
@@ -106,6 +116,8 @@ TEST_F(OpcUaGenericClientModuleTest, PlainCreateNotImplemented)
 
     ASSERT_THROW(module.createDevice("daq.opcua.generic://127.0.0.1", nullptr), NotImplementedException);
 }
+
+#endif
 
 TEST_F(OpcUaGenericClientModuleTest, GetAvailableComponentTypes)
 {

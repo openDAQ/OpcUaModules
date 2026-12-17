@@ -41,6 +41,10 @@ if (MSVC)
     target_compile_options(${LIB_NAME} PRIVATE /bigobj)
 endif()
 
+if (${REPO_OPTION_PREFIX}_SDK_3_40)
+    target_compile_definitions(${LIB_NAME} PUBLIC ${REPO_OPTION_PREFIX}_SDK_3_40)
+endif()
+
 target_include_directories(${LIB_NAME} PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../include>
                                               $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/../include>
                                               $<INSTALL_INTERFACE:include>

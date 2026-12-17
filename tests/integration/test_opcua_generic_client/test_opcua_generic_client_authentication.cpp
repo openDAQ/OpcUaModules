@@ -1,10 +1,12 @@
 #include <coreobjects/exceptions.h>
+#ifndef DAQMODULES_OPCUA_SDK_3_40
 #include <opendaq/authentication_method_factory.h>
+#include <opendaq/security_exceptions.h>
+#endif
 #include <opcua_generic_client_module/module_dll.h>
 #include <opendaq/config_provider_factory.h>
 #include <opendaq/device_info_factory.h>
 #include <opendaq/instance_factory.h>
-#include <opendaq/security_exceptions.h>
 #include <testutils/testutils.h>
 #include "opcua_test_server.h"
 #include <chrono>
@@ -24,11 +26,13 @@ constexpr const char* Password = "jure123";
 
 // Creates the add-device config the credentials are supplied with:
 // `useLegacyConfig == true` - the legacy default add-device config, via the "Username"/"Password" of its device type config,
-// `useLegacyConfig == false` - an IAddDeviceConfig, via the supplied credential of its authentication config
-PropertyObjectPtr createAddDeviceConfig(const InstancePtr& instance, bool useLegacyConfig)
+// `useLegacyConfig == false` - an IAddDeviceConfig, via the supplied credential of its authentication config; needs openDAQ 3.50
+PropertyObjectPtr createAddDeviceConfig(const InstancePtr& instance, [[maybe_unused]] bool useLegacyConfig)
 {
+#ifndef DAQMODULES_OPCUA_SDK_3_40
     if (!useLegacyConfig)
         return instance.createAddDeviceConfig(DeviceInfo(ConnectionString)).asPtr<IPropertyObject>();
+#endif
     // The legacy config mode exercises the still-functional but deprecated legacy add-device config API
 #if defined(__GNUC__)
     #pragma GCC diagnostic push
@@ -57,9 +61,11 @@ void setCredentials(const PropertyObjectPtr& config, const std::string& userName
         return;
     }
 
+#ifndef DAQMODULES_OPCUA_SDK_3_40
     const auto authConfig = config.asPtr<IAddDeviceConfig>().getAuthenticationConfig();
     authConfig.setAuthenticationMethod(StandardUserNamePasswordId);
     authConfig.setSuppliedCredential(Dict<IString, IString>({{"UserName", userName}, {"Password", password}}));
+#endif
 }
 
 // An instance with no modules but the generic OPC UA client module - no module folder is scanned, nor devices on add
@@ -117,6 +123,14 @@ protected:
         return config;
     }
 
+    PropertyObjectPtr createTypeConfig(const std::string& userName, const std::string& password)
+    {
+        auto config = instance.getAvailableDeviceTypes().get(DeviceTypeId).createDefaultConfig();
+        config.setPropertyValue("Username", userName);
+        config.setPropertyValue("Password", password);
+        return config;
+    }
+
     bool waitForConnectionStatus(const DevicePtr& device, const std::string& expected, std::chrono::milliseconds timeout)
     {
         const auto expectedStatus = Enumeration("ConnectionStatusType", expected, instance.getContext().getTypeManager());
@@ -138,6 +152,8 @@ class GenericOpcuaClientAuthenticationConfigTest : public GenericOpcuaClientAuth
 {
 };
 
+#ifndef DAQMODULES_OPCUA_SDK_3_40
+
 TEST_F(GenericOpcuaClientAuthenticationTest, DeviceTypeAuthenticationMethods)
 {
     const auto deviceType = instance.getAvailableDeviceTypes().get(DeviceTypeId);
@@ -148,6 +164,8 @@ TEST_F(GenericOpcuaClientAuthenticationTest, DeviceTypeAuthenticationMethods)
     // "Anonymous" is added first, so it is the default selection
     ASSERT_EQ(authConfig.getAuthenticationMethod().getId(), StandardAnonymousId);
 }
+
+#endif
 
 TEST_P(GenericOpcuaClientAuthenticationConfigTest, AnonymousProhibited)
 {
@@ -204,6 +222,12 @@ TEST_P(GenericOpcuaClientAuthenticationConfigTest, ReconnectRejectedIsUnrecovera
     ASSERT_TRUE(waitForConnectionStatus(device, "Unrecoverable", 20s));
 }
 
+#ifdef DAQMODULES_OPCUA_SDK_3_40
+
+INSTANTIATE_TEST_SUITE_P(ConfigMode, GenericOpcuaClientAuthenticationConfigTest, testing::Values(true), configModeName);
+
+#else
+
 INSTANTIATE_TEST_SUITE_P(ConfigMode, GenericOpcuaClientAuthenticationConfigTest, testing::Bool(), configModeName);
 
 TEST_F(GenericOpcuaClientAuthenticationTest, UserNamePasswordWithoutCredentials)
@@ -216,18 +240,12 @@ TEST_F(GenericOpcuaClientAuthenticationTest, UserNamePasswordWithoutCredentials)
     ASSERT_THROW(instance.addDevice(ConnectionString, config.asPtr<IPropertyObject>()), CredentialsRequiredException);
 }
 
+#endif
+
 // The device type config with the "Username"/"Password" properties, passed to `addDevice` as is
 TEST_F(GenericOpcuaClientAuthenticationTest, LegacyTypeConfigCredentials)
 {
     startServer(false);
-
-    const auto createTypeConfig = [this](const std::string& userName, const std::string& password)
-    {
-        auto config = instance.getAvailableDeviceTypes().get(DeviceTypeId).createDefaultConfig();
-        config.setPropertyValue("Username", userName);
-        config.setPropertyValue("Password", password);
-        return config;
-    };
 
     ASSERT_THROW(instance.addDevice(ConnectionString, createTypeConfig("", "")), AuthenticationFailedException);
     // a password without a user name is ignored - still anonymous
@@ -238,4 +256,15 @@ TEST_F(GenericOpcuaClientAuthenticationTest, LegacyTypeConfigCredentials)
     ASSERT_NO_THROW(device = instance.addDevice(ConnectionString, createTypeConfig(UserName, Password)));
     ASSERT_TRUE(device.assigned());
     ASSERT_EQ(device.getInfo().getPropertyValue("userName"), UserName);
+}
+
+// The password is ignored, so the connection is anonymous
+TEST_F(GenericOpcuaClientAuthenticationTest, PasswordWithoutUserName)
+{
+    startServer(true);
+
+    DevicePtr device;
+    ASSERT_NO_THROW(device = instance.addDevice(ConnectionString, createTypeConfig("", Password)));
+    ASSERT_TRUE(device.assigned());
+    ASSERT_EQ(device.getInfo().getPropertyValue("userName"), "");
 }
