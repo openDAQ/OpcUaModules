@@ -32,10 +32,7 @@ public:
     DevicePtr onCreateDevice(const StringPtr& connectionString,
                              const ComponentPtr& parent,
                              const PropertyObjectPtr& config) override;
-    DevicePtr onCreateAuthenticatedDevice(const StringPtr& connectionString,
-                                          const ComponentPtr& parent,
-                                          const PropertyObjectPtr& config,
-                                          const LoginParametersPtr& loginParameters) override;
+    DevicePtr onCreateDevice2(const ComponentPtr& parent, const ConnectionParamsPtr& params) override;
     bool acceptsConnectionParameters(const StringPtr& connectionString, const PropertyObjectPtr& config);
     Bool onCompleteServerCapability(const ServerCapabilityPtr& source, const ServerCapabilityConfigPtr& target) override;
 

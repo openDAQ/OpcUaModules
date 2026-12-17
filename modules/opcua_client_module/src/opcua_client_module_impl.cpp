@@ -61,24 +61,23 @@ DevicePtr OpcUaClientModule::onCreateDevice(const StringPtr& /*connectionString*
                                             const ComponentPtr& /*parent*/,
                                             const PropertyObjectPtr& /*config*/)
 {
-    DAQ_THROW_EXCEPTION(NotImplementedException, "OPC UA devices are created through createAuthenticatedDevice");
+    DAQ_THROW_EXCEPTION(NotImplementedException,
+                        "The OPC UA client requires login parameters, even for anonymous access. Use createDevice2 to pass them.");
 }
 
-DevicePtr OpcUaClientModule::onCreateAuthenticatedDevice(const StringPtr& connectionString,
-                                                         const ComponentPtr& parent,
-                                                         const PropertyObjectPtr& config,
-                                                         const LoginParametersPtr& loginParameters)
+DevicePtr OpcUaClientModule::onCreateDevice2(const ComponentPtr& parent, const ConnectionParamsPtr& params)
 {
-    if (!connectionString.assigned())
-        DAQ_THROW_EXCEPTION(ArgumentNullException);
+    const LoginParametersPtr loginParameters = params.getLoginParameters();
     if (!loginParameters.assigned())
-        DAQ_THROW_EXCEPTION(ArgumentNullException, "Login parameters are not assigned.");
+        return Module::onCreateDevice2(parent, params);
 
-    PropertyObjectPtr configPtr = config;
-    if (!configPtr.assigned())
-        configPtr = createDefaultConfig();
-    else
-        configPtr = populateDefaultConfig(configPtr);
+    const StringPtr connectionString = params.getConnectionString();
+    const PropertyObjectPtr config = params.getConfig();
+
+    if (!connectionString.assigned())
+        DAQ_THROW_EXCEPTION(ArgumentNullException, "Connection string is null");
+
+    const PropertyObjectPtr configPtr = config.assigned() ? populateDefaultConfig(config) : createDefaultConfig();
 
     if (!acceptsConnectionParameters(connectionString, configPtr))
         DAQ_THROW_EXCEPTION(InvalidParameterException);
