@@ -35,7 +35,9 @@ public:
     DevicePtr onCreateDevice(const StringPtr& connectionString,
                              const ComponentPtr& parent,
                              const PropertyObjectPtr& config) override;
+#ifndef DAQMODULES_OPCUA_SDK_3_40
     DevicePtr onCreateDevice2(const ComponentPtr& parent, const ConnectionParamsPtr& params) override;
+#endif
     std::string acceptsConnectionParameters(const StringPtr& connectionString);
     Bool onCompleteServerCapability(const ServerCapabilityPtr& source, const ServerCapabilityConfigPtr& target) override;
 
@@ -50,7 +52,9 @@ private:
 
     using DeviceInfoList = std::vector<std::pair<std::string, opcua::OpcUaVariant>>;
 
+#ifndef DAQMODULES_OPCUA_SDK_3_40
     static DictPtr<IString, IString> GetLoginCredentials(const LoginParametersPtr& loginParameters);
+#endif
 
     static ParsedConnectionInfo formConnectionString(const StringPtr& connectionString);
     static std::shared_ptr<opcua::OpcUaClient> initOpcuaClient(const std::string& url,

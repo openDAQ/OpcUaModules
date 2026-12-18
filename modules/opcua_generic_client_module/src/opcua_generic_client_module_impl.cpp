@@ -16,8 +16,10 @@
 #include <opcuageneric_client/property_helper.h>
 
 #include <opendaq/mirrored_device_config_ptr.h>
+#ifndef DAQMODULES_OPCUA_SDK_3_40
 #include <opendaq/authentication_method_factory.h>
 #include <opendaq/security_exceptions.h>
+#endif
 #include <discovery_common/daq_discovery_common.h>
 #include <opcuaclient/browse_request.h>
 #include <opcuaclient/browser/opcuabrowser.h>
@@ -75,6 +77,15 @@ DictPtr<IString, IDeviceType> OpcUaGenericClientModule::onGetAvailableDeviceType
     return result;
 }
 
+#ifdef DAQMODULES_OPCUA_SDK_3_40
+
+DevicePtr OpcUaGenericClientModule::onCreateDevice(const StringPtr& connectionString,
+                                                   const ComponentPtr& parent,
+                                                   const PropertyObjectPtr& config)
+{
+
+#else
+
 DevicePtr OpcUaGenericClientModule::onCreateDevice(const StringPtr& /*connectionString*/,
                                                    const ComponentPtr& /*parent*/,
                                                    const PropertyObjectPtr& /*config*/)
@@ -91,6 +102,8 @@ DevicePtr OpcUaGenericClientModule::onCreateDevice2(const ComponentPtr& parent, 
 
     const StringPtr connectionString = params.getConnectionString();
     const PropertyObjectPtr config = params.getConfig();
+
+#endif
 
     if (!connectionString.assigned())
         DAQ_THROW_EXCEPTION(ArgumentNullException, "Connection string is null");
@@ -112,11 +125,16 @@ DevicePtr OpcUaGenericClientModule::onCreateDevice2(const ComponentPtr& parent, 
     // on what the server reports (servers often keep default values).
     const std::string userSpecifiedLocalId = configPtr.getPropertyValue(PROPERTY_NAME_OPCUA_DEVICE_LOCAL_ID);
 
+#ifdef DAQMODULES_OPCUA_SDK_3_40
+    const std::string username = configPtr.getPropertyValue(PROPERTY_NAME_OPCUA_USERNAME);
+    const std::string password = configPtr.getPropertyValue(PROPERTY_NAME_OPCUA_PASSWORD);
+#else
     // The credentials come from the login parameters only - the "Username"/"Password" config properties are ignored
     const auto credentials = GetLoginCredentials(loginParameters);
     // no credentials - anonymous connection
     const std::string username = credentials.hasKey("UserName") ? credentials.get("UserName").toStdString() : "";
     const std::string password = credentials.hasKey("Password") ? credentials.get("Password").toStdString() : "";
+#endif
     auto client = initOpcuaClient(opcuaConnStr, username, password);
 
     const auto desc = readApplicationDescription(client);
@@ -292,6 +310,8 @@ OpcUaGenericClientModule::DeviceInfoList OpcUaGenericClientModule::readDeviceInf
     return readDeviceInfoFromRootDevice(client, deviceSetDeviceNodeId);
 }
 
+#ifndef DAQMODULES_OPCUA_SDK_3_40
+
 DictPtr<IString, IString> OpcUaGenericClientModule::GetLoginCredentials(const LoginParametersPtr& loginParameters)
 {
     const StringPtr methodId = loginParameters.getAuthenticationMethod().getId();
@@ -309,6 +329,8 @@ DictPtr<IString, IString> OpcUaGenericClientModule::GetLoginCredentials(const Lo
 
     DAQ_THROW_EXCEPTION(NotSupportedException, "Authentication method \"{}\" is not supported by the generic OPC UA client", methodId);
 }
+
+#endif
 
 PropertyObjectPtr OpcUaGenericClientModule::populateDefaultConfig(const PropertyObjectPtr& config)
 {
@@ -368,8 +390,10 @@ DeviceInfoPtr OpcUaGenericClientModule::populateDiscoveredDevice(const MdnsDisco
     cap.setProtocolVersion(discoveredDevice.getPropertyOrDefault("protocolVersion", ""));
     if (discoveredDevice.servicePort > 0)
         cap.setPort(discoveredDevice.servicePort);
+#ifndef DAQMODULES_OPCUA_SDK_3_40
     for (const auto& id : discovery_common::DiscoveryUtils::populateAuthenticationMethods(discoveredDevice.getPropertyOrDefault("authMethods", "")))
         cap.addAuthenticationMethod(id);
+#endif
 
     auto devInfo = populateDiscoveredDeviceInfo(DiscoveryClient::populateDiscoveredInfoProperties, discoveredDevice, cap, createDeviceType());
     devInfo.asPtr<IDeviceInfoConfig>().setName(discoveredDevice.serviceInstance);
@@ -771,20 +795,27 @@ DeviceTypePtr OpcUaGenericClientModule::createDeviceType()
         .setDescription("Network device connected over OpcUa protocol")
         .setConnectionStringPrefix(DaqOpcUaGenericDevicePrefix)
         .setDefaultConfig(createDefaultConfig())
+#ifndef DAQMODULES_OPCUA_SDK_3_40
         .addAuthenticationMethod(StandardAnonymousAuthenticationMethod())
         .addAuthenticationMethod(StandardUserNamePasswordAuthenticationMethod())
+#endif
         .build();
 }
 
 PropertyObjectPtr OpcUaGenericClientModule::createDefaultConfig()
 {
     auto defaultConfig = PropertyObject();
+#ifdef DAQMODULES_OPCUA_SDK_3_40
+    defaultConfig.addProperty(StringProperty(PROPERTY_NAME_OPCUA_USERNAME, DEFAULT_OPCUA_USERNAME));
+    defaultConfig.addProperty(StringProperty(PROPERTY_NAME_OPCUA_PASSWORD, DEFAULT_OPCUA_PASSWORD));
+#else
     defaultConfig.addProperty(StringPropertyBuilder(PROPERTY_NAME_OPCUA_USERNAME, DEFAULT_OPCUA_USERNAME)
                                   .setDescription("Deprecated: supply the credential through the authentication config instead")
                                   .build());
     defaultConfig.addProperty(StringPropertyBuilder(PROPERTY_NAME_OPCUA_PASSWORD, DEFAULT_OPCUA_PASSWORD)
                                   .setDescription("Deprecated: supply the credential through the authentication config instead")
                                   .build());
+#endif
     {
         auto builder = StringPropertyBuilder(PROPERTY_NAME_OPCUA_DEVICE_LOCAL_ID, String(""))
                            .setDescription("Specifies a local ID for the device. This is used to identify the device within the parent "

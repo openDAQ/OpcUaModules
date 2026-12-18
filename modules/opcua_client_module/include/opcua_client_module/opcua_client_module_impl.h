@@ -32,12 +32,16 @@ public:
     DevicePtr onCreateDevice(const StringPtr& connectionString,
                              const ComponentPtr& parent,
                              const PropertyObjectPtr& config) override;
+#ifndef DAQMODULES_OPCUA_SDK_3_40
     DevicePtr onCreateDevice2(const ComponentPtr& parent, const ConnectionParamsPtr& params) override;
+#endif
     bool acceptsConnectionParameters(const StringPtr& connectionString, const PropertyObjectPtr& config);
     Bool onCompleteServerCapability(const ServerCapabilityPtr& source, const ServerCapabilityConfigPtr& target) override;
 
 private:
+#ifndef DAQMODULES_OPCUA_SDK_3_40
     static DictPtr<IString, IString> GetLoginCredentials(const LoginParametersPtr& loginParameters);
+#endif
 
     StringPtr formConnectionString(const StringPtr& connectionString, const PropertyObjectPtr& config, std::string& host, int& port, std::string& hostType);
     static DeviceTypePtr createDeviceType();

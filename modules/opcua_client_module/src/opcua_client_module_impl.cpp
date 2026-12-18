@@ -11,8 +11,10 @@
 #include <opendaq/address_info_factory.h>
 #include <opendaq/mirrored_device_config_ptr.h>
 #include <opendaq/device_private_ptr.h>
+#ifndef DAQMODULES_OPCUA_SDK_3_40
 #include <opendaq/authentication_method_factory.h>
 #include <opendaq/security_exceptions.h>
+#endif
 #include <discovery_common/daq_discovery_common.h>
 #include <regex>
 
@@ -57,6 +59,15 @@ DictPtr<IString, IDeviceType> OpcUaClientModule::onGetAvailableDeviceTypes()
     return result;
 }
 
+#ifdef DAQMODULES_OPCUA_SDK_3_40
+
+DevicePtr OpcUaClientModule::onCreateDevice(const StringPtr& connectionString,
+                                            const ComponentPtr& parent,
+                                            const PropertyObjectPtr& config)
+{
+
+#else
+
 DevicePtr OpcUaClientModule::onCreateDevice(const StringPtr& /*connectionString*/,
                                             const ComponentPtr& /*parent*/,
                                             const PropertyObjectPtr& /*config*/)
@@ -73,6 +84,8 @@ DevicePtr OpcUaClientModule::onCreateDevice2(const ComponentPtr& parent, const C
 
     const StringPtr connectionString = params.getConnectionString();
     const PropertyObjectPtr config = params.getConfig();
+
+#endif
 
     if (!connectionString.assigned())
         DAQ_THROW_EXCEPTION(ArgumentNullException, "Connection string is null");
@@ -94,6 +107,10 @@ DevicePtr OpcUaClientModule::onCreateDevice2(const ComponentPtr& parent, const C
 
     auto endpoint = OpcUaEndpoint(formedConnectionString);
 
+#ifdef DAQMODULES_OPCUA_SDK_3_40
+    endpoint.setUsername(configPtr.getPropertyValue("Username"));
+    endpoint.setPassword(configPtr.getPropertyValue("Password"));
+#else
     // The credentials come from the login parameters only - the "Username"/"Password" config properties are ignored
     const auto credentials = GetLoginCredentials(loginParameters);
     // no credentials - anonymous connection
@@ -102,6 +119,7 @@ DevicePtr OpcUaClientModule::onCreateDevice2(const ComponentPtr& parent, const C
         endpoint.setUsername(credentials.get("UserName"));
         endpoint.setPassword(credentials.get("Password"));
     }
+#endif
 
     TmsClient client(context, parent, endpoint);
     auto device = client.connect();
@@ -136,6 +154,8 @@ DevicePtr OpcUaClientModule::onCreateDevice2(const ComponentPtr& parent, const C
     return device;
 }
 
+#ifndef DAQMODULES_OPCUA_SDK_3_40
+
 DictPtr<IString, IString> OpcUaClientModule::GetLoginCredentials(const LoginParametersPtr& loginParameters)
 {
     const StringPtr methodId = loginParameters.getAuthenticationMethod().getId();
@@ -153,6 +173,8 @@ DictPtr<IString, IString> OpcUaClientModule::GetLoginCredentials(const LoginPara
 
     DAQ_THROW_EXCEPTION(NotSupportedException, "Authentication method \"{}\" is not supported by the OPC UA client", methodId);
 }
+
+#endif
 
 PropertyObjectPtr OpcUaClientModule::populateDefaultConfig(const PropertyObjectPtr& config)
 {
@@ -212,8 +234,10 @@ DeviceInfoPtr OpcUaClientModule::populateDiscoveredDevice(const MdnsDiscoveredDe
     cap.setProtocolVersion(discoveredDevice.getPropertyOrDefault("protocolVersion", ""));
     if (discoveredDevice.servicePort > 0)
         cap.setPort(discoveredDevice.servicePort);
+#ifndef DAQMODULES_OPCUA_SDK_3_40
     for (const auto& id : discovery_common::DiscoveryUtils::populateAuthenticationMethods(discoveredDevice.getPropertyOrDefault("authMethods", "")))
         cap.addAuthenticationMethod(id);
+#endif
 
     return populateDiscoveredDeviceInfo(DiscoveryClient::populateDiscoveredInfoProperties, discoveredDevice, cap, createDeviceType());
 }
@@ -339,8 +363,10 @@ DeviceTypePtr OpcUaClientModule::createDeviceType()
         .setDescription("Network device connected over OpcUa protocol")
         .setConnectionStringPrefix(DaqOpcUaDevicePrefix)
         .setDefaultConfig(createDefaultConfig())
+#ifndef DAQMODULES_OPCUA_SDK_3_40
         .addAuthenticationMethod(StandardAnonymousAuthenticationMethod())
         .addAuthenticationMethod(StandardUserNamePasswordAuthenticationMethod())
+#endif
         .build();
 }
 
@@ -348,12 +374,17 @@ PropertyObjectPtr OpcUaClientModule::createDefaultConfig()
 {
     auto config = PropertyObject();
 
+#ifdef DAQMODULES_OPCUA_SDK_3_40
+    config.addProperty(StringProperty("Username", ""));
+    config.addProperty(StringProperty("Password", ""));
+#else
     config.addProperty(StringPropertyBuilder("Username", "")
                            .setDescription("Deprecated: supply the credential through the authentication config instead")
                            .build());
     config.addProperty(StringPropertyBuilder("Password", "")
                            .setDescription("Deprecated: supply the credential through the authentication config instead")
                            .build());
+#endif
     config.addProperty(IntProperty("Port", 4840));
 
     return config;
