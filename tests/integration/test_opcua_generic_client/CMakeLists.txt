@@ -5,6 +5,11 @@ set(TEST_SOURCES test_app.cpp
                  test_opcua_generic_client_authentication.cpp
 )
 
+# Transport options need openDAQ 3.50
+if (NOT ${REPO_OPTION_PREFIX}_SDK_3_40)
+    list(APPEND TEST_SOURCES test_opcua_generic_client_transport.cpp)
+endif()
+
 add_executable(${TEST_APP} ${TEST_SOURCES})
 
 set_target_properties(${TEST_APP} PROPERTIES DEBUG_POSTFIX _debug)

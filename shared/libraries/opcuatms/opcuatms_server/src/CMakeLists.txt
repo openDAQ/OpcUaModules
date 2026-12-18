@@ -115,6 +115,10 @@ target_link_libraries(${LIB_NAME} PUBLIC ${OPENDAQ_SDK_TARGET_NAMESPACE}::opcuat
                                          ${OPENDAQ_SDK_TARGET_NAMESPACE}::opcuaserver
 )
 
+if (${REPO_OPTION_PREFIX}_SDK_3_40)
+    target_compile_definitions(${LIB_NAME} PUBLIC ${REPO_OPTION_PREFIX}_SDK_3_40)
+endif()
+
 set_target_properties(${LIB_NAME} PROPERTIES PUBLIC_HEADER "${SRC_PublicHeaders}")
 
 opendaq_set_output_lib_name(${LIB_NAME} ${PROJECT_VERSION_MAJOR})

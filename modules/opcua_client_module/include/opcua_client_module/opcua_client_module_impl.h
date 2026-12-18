@@ -43,6 +43,7 @@ private:
     static DictPtr<IString, IString> GetLoginCredentials(const LoginParametersPtr& loginParameters);
 #endif
 
+    // openDAQ 3.50: the caller passes the port to connect at in `port`. 3.40: `port` is set from the connection string, else from "Port"
     StringPtr formConnectionString(const StringPtr& connectionString, const PropertyObjectPtr& config, std::string& host, int& port, std::string& hostType);
     static DeviceTypePtr createDeviceType();
     static PropertyObjectPtr createDefaultConfig();

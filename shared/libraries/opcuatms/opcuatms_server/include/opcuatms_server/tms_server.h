@@ -21,6 +21,9 @@
 #include <opcuaserver/opcuaserver.h>
 #include <opcuatms_server/objects/tms_server_device.h>
 #include <opcuatms_server/tms_server_context.h>
+#ifndef DAQMODULES_OPCUA_SDK_3_40
+#include <opendaq/transport_option_ptr.h>
+#endif
 #include <atomic>
 #include <mutex>
 
@@ -37,6 +40,11 @@ public:
     void setOpcUaPath(const std::string& path);
     void start();
     void stop();
+
+#ifndef DAQMODULES_OPCUA_SDK_3_40
+    // The transport option the server is reached over, at the given port
+    static DictPtr<IString, ITransportOption> TransportOptionsAt(Int port);
+#endif
 
 private:
     void addConnectedClientInfo(const OpcUaServer::ClientConnectionInfo& connInfo);

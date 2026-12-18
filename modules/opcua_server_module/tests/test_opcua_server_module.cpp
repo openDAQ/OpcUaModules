@@ -5,6 +5,9 @@
 #include <opendaq/instance_ptr.h>
 #include <opendaq/module_manager_factory.h>
 #include <opendaq/module_ptr.h>
+#ifndef DAQMODULES_OPCUA_SDK_3_40
+#include <opendaq/transport_option_ptr.h>
+#endif
 #include <coretypes/common.h>
 #include <opendaq/mock/mock_device_module.h>
 #include <opendaq/mock/mock_fb_module.h>
@@ -158,6 +161,33 @@ TEST_F(OpcUaServerModuleTest, ServerConfig)
     ASSERT_TRUE(config.hasProperty("Port"));
     ASSERT_EQ(config.getPropertyValue("Port"), 4840);
 }
+
+#ifndef DAQMODULES_OPCUA_SDK_3_40
+TEST_F(OpcUaServerModuleTest, ServerTypeTransportOptions)
+{
+    auto module = CreateModule();
+
+    const auto options = module.getAvailableServerTypes().get("OpenDAQOPCUA").getAvailableTransportOptions();
+    ASSERT_EQ(options.getKeyList(), List<IString>("tcp"));
+    ASSERT_EQ(options.get("tcp").getPort(), 4840);
+    ASSERT_EQ(options.get("tcp").getSecurityMode(), SecurityMode::None);
+}
+
+// The capability lists the option at the port the server listens on
+TEST_F(OpcUaServerModuleTest, ServerCapabilityTransportOptions)
+{
+    auto device = CreateTestInstance();
+    auto config = CreateServerConfig(device);
+    config.setPropertyValue("Port", 4841);
+    device.addServer("OpenDAQOPCUA", config);
+
+    const auto capability = device.getInfo().getServerCapability("OpenDAQOPCUAConfiguration");
+    const auto options = capability.getAvailableTransportOptions();
+    ASSERT_EQ(options.getKeyList(), List<IString>("tcp"));
+    ASSERT_EQ(options.get("tcp").getPort(), 4841);
+    ASSERT_EQ(capability.getPort(), 4841);
+}
+#endif
 
 TEST_F(OpcUaServerModuleTest, CreateServer)
 {

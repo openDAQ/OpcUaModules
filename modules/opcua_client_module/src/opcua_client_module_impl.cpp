@@ -14,6 +14,8 @@
 #ifndef DAQMODULES_OPCUA_SDK_3_40
 #include <opendaq/authentication_method_factory.h>
 #include <opendaq/security_exceptions.h>
+#include <opendaq/transport_option_factory.h>
+#include <opendaq/utils/connection_string_fields.h>
 #endif
 #include <discovery_common/daq_discovery_common.h>
 #include <regex>
@@ -22,12 +24,86 @@ BEGIN_NAMESPACE_OPENDAQ_OPCUA_CLIENT_MODULE
 static const char* DaqOpcUaDeviceTypeId = "OpenDAQOPCUAConfiguration";
 static const char* DaqOpcUaDevicePrefix = "daq.opcua";
 static const char* OpcUaScheme = "opc.tcp";
+static constexpr Int DefaultPort = 4840;
 
 static const std::regex RegexIpv6Hostname(R"(^(.+://)?(\[[a-fA-F0-9:]+(?:\%[a-zA-Z0-9_\.-~]+)?\])(?::(\d+))?(/.*)?$)");
 static const std::regex RegexIpv4Hostname(R"(^(.+://)?([^:/\s]+)(?::(\d+))?(/.*)?$)");
 
 using namespace discovery;
 using namespace daq::opcua;
+
+#ifndef DAQMODULES_OPCUA_SDK_3_40
+
+namespace
+{
+
+// TODO: Lock in the transport option ID before the openDAQ 3.50 release
+constexpr const char* TcpTransportId = "tcp";
+
+// The option with the given port, alone in a dictionary: the options of the type, of a discovered device or of a connection
+DictPtr<IString, ITransportOption> TransportOptionsAt(Int port)
+{
+    auto options = Dict<IString, ITransportOption>();
+    options.set(TcpTransportId, TransportOptionBuilder(TcpTransportId).setPort(port).setDescription("OPC UA TCP").build());
+    return options;
+}
+
+// The module manager always passes the transport option it resolved
+TransportOptionPtr RequiredTransportOption(const ConnectionParamsPtr& params)
+{
+    const TransportOptionPtr option = params.getTransportOption();
+    if (!option.assigned())
+    {
+        DAQ_THROW_EXCEPTION(InvalidParameterException,
+                            R"(Connection parameters of "{}" have no transport option, set one with IConnectionParamsBuilder)",
+                            params.getConnectionString());
+    }
+
+    return option;
+}
+
+// A Port changed in the config comes first, and must not differ from a port set in the transport config.
+Int ConnectionPort(const ConnectionParamsPtr& params,
+                   const PropertyObjectPtr& config,
+                   const TransportOptionPtr& option,
+                   [[maybe_unused]] const LoggerComponentPtr& loggerComponent)
+{
+    const Int configPort = config.getPropertyValue("Port");
+    if (configPort != DefaultPort)
+    {
+        const StringPtr connectionString = params.getConnectionString();
+        if (params.getPortExplicit() && configPort != option.getPort())
+        {
+            DAQ_THROW_EXCEPTION(InvalidParameterException,
+                                R"(Config property "Port" of "{}" is {}, but the transport config sets port {}, set only the latter)",
+                                connectionString,
+                                configPort,
+                                option.getPort());
+        }
+
+        LOG_D(R"(Connecting to "{}" at port {} set by the deprecated "Port" config property (port of the transport option: {}))",
+              connectionString,
+              configPort,
+              option.getPort());
+        return configPort;
+    }
+    return option.getPort();
+}
+
+// The connection string with the port it names replaced by the port the connection uses
+StringPtr ReplacePort(const StringPtr& connectionString, Int port)
+{
+    auto fields = daq::utils::ConnectionStringFields::tryParse(connectionString.toStdString());
+    if (!fields.has_value() || !fields->port.has_value())
+        return connectionString;
+
+    fields->port = static_cast<uint16_t>(port);
+    return String(fields->toString());
+}
+
+}
+
+#endif
 
 OpcUaClientModule::OpcUaClientModule(ContextPtr context)
     : Module("OpenDAQOPCUAClientModule",
@@ -100,7 +176,12 @@ DevicePtr OpcUaClientModule::onCreateDevice2(const ComponentPtr& parent, const C
 
     std::string host;
     std::string hostType;
+#ifdef DAQMODULES_OPCUA_SDK_3_40
     int port;
+#else
+    const TransportOptionPtr transportOption = RequiredTransportOption(params);
+    int port = static_cast<int>(ConnectionPort(params, configPtr, transportOption, loggerComponent));
+#endif
     auto formedConnectionString = formConnectionString(connectionString, configPtr, host, port, hostType);
 
     std::scoped_lock lock(sync);
@@ -132,11 +213,20 @@ DevicePtr OpcUaClientModule::onCreateDevice2(const ComponentPtr& parent, const C
     DeviceInfoPtr deviceInfo = device.getInfo();
     deviceInfo.asPtr<IPropertyObjectProtected>().setProtectedPropertyValue("connectionString", connectionString);
     ServerCapabilityConfigPtr connectionInfo = deviceInfo.getConfigurationConnectionInfo();
-    
+
+#ifdef DAQMODULES_OPCUA_SDK_3_40
+    const StringPtr connectedString = connectionString;
+    connectionInfo.setPort(port);
+#else
+    // The connection info lists only the option the connection uses, at the port it is connected to
+    const StringPtr connectedString = ReplacePort(connectionString, port);
+    connectionInfo.setAvailableTransportOptions(TransportOptionsAt(port));
+#endif
+
     const auto addressInfo = AddressInfoBuilder().setAddress(host)
                                                  .setReachabilityStatus(AddressReachabilityStatus::Reachable)
                                                  .setType(hostType)
-                                                 .setConnectionString(connectionString)
+                                                 .setConnectionString(connectedString)
                                                  .build();
 
     connectionInfo.setProtocolId(DaqOpcUaDeviceTypeId)
@@ -144,9 +234,8 @@ DevicePtr OpcUaClientModule::onCreateDevice2(const ComponentPtr& parent, const C
                   .setProtocolType(ProtocolType::Configuration)
                   .setConnectionType("TCP/IP")
                   .addAddress(host)
-                  .setPort(port)
                   .setPrefix(DaqOpcUaDevicePrefix)
-                  .setConnectionString(connectionString)
+                  .setConnectionString(connectedString)
                   .addAddressInfo(addressInfo)
                   .freeze();
 
@@ -232,9 +321,12 @@ DeviceInfoPtr OpcUaClientModule::populateDiscoveredDevice(const MdnsDiscoveredDe
     cap.setConnectionType("TCP/IP");
     cap.setPrefix(DaqOpcUaDevicePrefix);
     cap.setProtocolVersion(discoveredDevice.getPropertyOrDefault("protocolVersion", ""));
+#ifdef DAQMODULES_OPCUA_SDK_3_40
     if (discoveredDevice.servicePort > 0)
         cap.setPort(discoveredDevice.servicePort);
-#ifndef DAQMODULES_OPCUA_SDK_3_40
+#else
+    if (discoveredDevice.servicePort > 0)
+        cap.setAvailableTransportOptions(TransportOptionsAt(discoveredDevice.servicePort));
     for (const auto& id : discovery_common::DiscoveryUtils::populateAuthenticationMethods(discoveredDevice.getPropertyOrDefault("authMethods", "")))
         cap.addAuthenticationMethod(id);
 #endif
@@ -252,8 +344,10 @@ StringPtr OpcUaClientModule::formConnectionString(const StringPtr& connectionStr
 
     if (config.assigned() )
     {
+#ifdef DAQMODULES_OPCUA_SDK_3_40
         if (config.hasProperty("Port"))
             port = config.getPropertyValue("Port");
+#endif
 
         if (config.hasProperty("Path"))
             path = String(config.getPropertyValue("Path")).toStdString();
@@ -274,8 +368,10 @@ StringPtr OpcUaClientModule::formConnectionString(const StringPtr& connectionStr
         prefix = match[1];
         host = match[2];
 
+#ifdef DAQMODULES_OPCUA_SDK_3_40
         if (match[3].matched)
             port = std::stoi(match[3]);
+#endif
 
         if (match[4].matched)
             path = match[4];
@@ -366,6 +462,7 @@ DeviceTypePtr OpcUaClientModule::createDeviceType()
 #ifndef DAQMODULES_OPCUA_SDK_3_40
         .addAuthenticationMethod(StandardAnonymousAuthenticationMethod())
         .addAuthenticationMethod(StandardUserNamePasswordAuthenticationMethod())
+        .setAvailableTransportOptions(TransportOptionsAt(DefaultPort))
 #endif
         .build();
 }
@@ -385,7 +482,14 @@ PropertyObjectPtr OpcUaClientModule::createDefaultConfig()
                            .setDescription("Deprecated: supply the credential through the authentication config instead")
                            .build());
 #endif
-    config.addProperty(IntProperty("Port", 4840));
+#ifdef DAQMODULES_OPCUA_SDK_3_40
+    config.addProperty(IntProperty("Port", DefaultPort));
+#else
+    config.addProperty(IntPropertyBuilder("Port", DefaultPort)
+                           .setDescription("Deprecated: set the port through the transport config instead. A changed value is the "
+                                           "port to connect at, and the add fails when the transport config sets another port")
+                           .build());
+#endif
 
     return config;
 }
