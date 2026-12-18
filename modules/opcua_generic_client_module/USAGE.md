@@ -32,6 +32,11 @@ device.setPropertyValue("DefaultTimestampMode", 3);   // LocalSystemTimestamp fo
 
 The device type supports the `Anonymous` (default) and `UserNamePassword` authentication methods.
 
+The device type lists one transport option, `tcp`, at port `4840`. The connection info of the device
+lists it at the port the device is connected at.
+
+> **TODO**: Lock in the transport option ID (`tcp`) before the openDAQ 3.50 release.
+
 ### Connection config
 
 | Property | Type | Default |

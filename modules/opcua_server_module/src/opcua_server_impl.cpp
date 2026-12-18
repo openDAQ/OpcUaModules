@@ -5,10 +5,15 @@
 #include <opendaq/server_type_factory.h>
 #include <opendaq/device_info_factory.h>
 #include <opendaq/device_info_internal_ptr.h>
+#ifndef DAQMODULES_OPCUA_SDK_3_40
+#include <opendaq/component_type_builder_factory.h>
+#endif
 
 BEGIN_NAMESPACE_OPENDAQ_OPCUA_SERVER_MODULE
 using namespace daq;
 using namespace daq::opcua;
+
+static constexpr Int DefaultPort = 4840;
 
 OpcUaServerImpl::OpcUaServerImpl(const DevicePtr& rootDevice,
                                  const PropertyObjectPtr& config,
@@ -52,7 +57,7 @@ PropertyObjectPtr OpcUaServerImpl::createDefaultConfig(const ContextPtr& context
 
     auto defaultConfig = PropertyObject();
 
-    const auto portProp = IntPropertyBuilder("Port", 4840)
+    const auto portProp = IntPropertyBuilder("Port", DefaultPort)
         .setMinValue(minPortValue)
         .setMaxValue(maxPortValue)
         .build();
@@ -90,10 +95,21 @@ PropertyObjectPtr OpcUaServerImpl::getDiscoveryConfig()
 
 ServerTypePtr OpcUaServerImpl::createType(const ContextPtr& context)
 {
+#ifdef DAQMODULES_OPCUA_SDK_3_40
     return ServerType("OpenDAQOPCUA",
                       "openDAQ OPC UA server",
                       "Publishes device structure over OPC UA protocol",
                       OpcUaServerImpl::createDefaultConfig(context));
+#else
+    return ServerTypeBuilder()
+        .setId("OpenDAQOPCUA")
+        .setName("openDAQ OPC UA server")
+        .setDescription("Publishes device structure over OPC UA protocol")
+        .setDefaultConfig(OpcUaServerImpl::createDefaultConfig(context))
+        .setAvailableTransportOptions(TmsServer::TransportOptionsAt(DefaultPort))
+        .build()
+        .asPtr<IServerType>();
+#endif
 }
 
 void OpcUaServerImpl::onStopServer()

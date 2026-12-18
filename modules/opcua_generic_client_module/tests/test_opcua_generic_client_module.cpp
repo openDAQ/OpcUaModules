@@ -117,6 +117,22 @@ TEST_F(OpcUaGenericClientModuleTest, PlainCreateNotImplemented)
     ASSERT_THROW(module.createDevice("daq.opcua.generic://127.0.0.1", nullptr), NotImplementedException);
 }
 
+TEST_F(OpcUaGenericClientModuleTest, DeviceTypeTransportOptions)
+{
+    const auto options = CreateModule().getAvailableDeviceTypes().get("OPCUAGeneric").getAvailableTransportOptions();
+    ASSERT_EQ(options.getKeyList(), List<IString>("tcp"));
+    ASSERT_EQ(options.get("tcp").getPort(), 4840);
+    ASSERT_EQ(options.get("tcp").getSecurityMode(), SecurityMode::None);
+}
+
+// The module manager always passes the transport option it resolved
+TEST_F(OpcUaGenericClientModuleTest, CreateDeviceWithoutTransportOption)
+{
+    auto module = CreateModule();
+
+    ASSERT_THROW(createAnonymousDevice(module, "daq.opcua.generic://127.0.0.1"), InvalidParameterException);
+}
+
 #endif
 
 TEST_F(OpcUaGenericClientModuleTest, GetAvailableComponentTypes)
