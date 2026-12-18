@@ -16,6 +16,13 @@
 #include <opcuageneric_client/property_helper.h>
 
 #include <opendaq/mirrored_device_config_ptr.h>
+#ifndef DAQMODULES_OPCUA_SDK_3_40
+#include <opendaq/authentication_method_factory.h>
+#include <opendaq/security_exceptions.h>
+#include <opendaq/transport_option_factory.h>
+#include <opendaq/utils/connection_string_fields.h>
+#endif
+#include <discovery_common/daq_discovery_common.h>
 #include <opcuaclient/browse_request.h>
 #include <opcuaclient/browser/opcuabrowser.h>
 
@@ -23,6 +30,52 @@ BEGIN_NAMESPACE_OPENDAQ_OPCUA_GENERIC_CLIENT_MODULE
 
 static const std::regex RegexIpv6Hostname(R"(^(.+://)?(\[[a-fA-F0-9:]+(?:\%[a-zA-Z0-9_\.-~]+)?\])(?::(\d+))?(/.*)?$)");
 static const std::regex RegexIpv4Hostname(R"(^(.+://)?([^:/\s]+)(?::(\d+))?(/.*)?$)");
+
+#ifndef DAQMODULES_OPCUA_SDK_3_40
+
+namespace
+{
+
+// TODO: Lock in the transport option ID before the openDAQ 3.50 release
+constexpr const char* TcpTransportId = "tcp";
+
+// The option with the given port, alone in a dictionary: the options of the type, of a discovered device or of a connection
+DictPtr<IString, ITransportOption> TransportOptionsAt(Int port)
+{
+    auto options = Dict<IString, ITransportOption>();
+    options.set(TcpTransportId, TransportOptionBuilder(TcpTransportId).setPort(port).setDescription("OPC UA TCP").build());
+    return options;
+}
+
+// The connection string with the port it names replaced by the port the connection uses
+StringPtr ReplacePort(const StringPtr& connectionString, Int port)
+{
+    auto fields = daq::utils::ConnectionStringFields::tryParse(connectionString.toStdString());
+    if (!fields.has_value() || !fields->port.has_value())
+        return connectionString;
+
+    fields->port = static_cast<uint16_t>(port);
+    return String(fields->toString());
+}
+
+// The module manager always passes the transport option it resolved
+TransportOptionPtr RequiredTransportOption(const ConnectionParamsPtr& params)
+{
+    const TransportOptionPtr option = params.getTransportOption();
+    if (!option.assigned())
+    {
+        DAQ_THROW_EXCEPTION(InvalidParameterException,
+                            R"(Connection parameters of "{}" have no transport option, set one with IConnectionParamsBuilder)",
+                            params.getConnectionString());
+    }
+
+    return option;
+}
+
+}
+
+#endif
+
 std::unordered_map<std::string, std::string> OpcUaGenericClientModule::deviceInfoMap = {{"SerialNumber", "serialNumber"},
                                                                                         {"RevisionCounter", "revisionCounter"},
                                                                                         {"Manufacturer", "manufacturer"},
@@ -72,14 +125,38 @@ DictPtr<IString, IDeviceType> OpcUaGenericClientModule::onGetAvailableDeviceType
     return result;
 }
 
-DevicePtr OpcUaGenericClientModule::onCreateDevice(const StringPtr& connectionString,
-                                            const ComponentPtr& parent,
-                                            const PropertyObjectPtr& config)
-{
-    if (!connectionString.assigned())
-        DAQ_THROW_EXCEPTION(ArgumentNullException);
+#ifdef DAQMODULES_OPCUA_SDK_3_40
 
-    auto configPtr = config.assigned() ? populateDefaultConfig(config) : createDefaultConfig();
+DevicePtr OpcUaGenericClientModule::onCreateDevice(const StringPtr& connectionString,
+                                                   const ComponentPtr& parent,
+                                                   const PropertyObjectPtr& config)
+{
+
+#else
+
+DevicePtr OpcUaGenericClientModule::onCreateDevice(const StringPtr& /*connectionString*/,
+                                                   const ComponentPtr& /*parent*/,
+                                                   const PropertyObjectPtr& /*config*/)
+{
+    DAQ_THROW_EXCEPTION(NotImplementedException,
+                        "The generic OPC UA client requires login parameters, even for anonymous access. Use createDevice2 to pass them.");
+}
+
+DevicePtr OpcUaGenericClientModule::onCreateDevice2(const ComponentPtr& parent, const ConnectionParamsPtr& params)
+{
+    const LoginParametersPtr loginParameters = params.getLoginParameters();
+    if (!loginParameters.assigned())
+        return Module::onCreateDevice2(parent, params);
+
+    const StringPtr connectionString = params.getConnectionString();
+    const PropertyObjectPtr config = params.getConfig();
+
+#endif
+
+    if (!connectionString.assigned())
+        DAQ_THROW_EXCEPTION(ArgumentNullException, "Connection string is null");
+
+    const PropertyObjectPtr configPtr = config.assigned() ? populateDefaultConfig(config) : createDefaultConfig();
 
     if (const auto err = acceptsConnectionParameters(connectionString); !err.empty())
         DAQ_THROW_EXCEPTION(InvalidParameterException, err);
@@ -87,7 +164,11 @@ DevicePtr OpcUaGenericClientModule::onCreateDevice(const StringPtr& connectionSt
     if (!context.assigned())
         DAQ_THROW_EXCEPTION(InvalidParameterException, "Context is not available.");
 
-    const auto parsedConnectionInfo = formConnectionString(connectionString);
+    auto parsedConnectionInfo = formConnectionString(connectionString);
+#ifndef DAQMODULES_OPCUA_SDK_3_40
+    // The port to connect at is the one of the transport option, not the one the connection string names
+    parsedConnectionInfo.port = static_cast<int>(RequiredTransportOption(params).getPort());
+#endif
     const auto opcuaConnStr = buildOpcuaUrl(parsedConnectionInfo);
 
     std::scoped_lock lock(sync);
@@ -96,8 +177,16 @@ DevicePtr OpcUaGenericClientModule::onCreateDevice(const StringPtr& connectionSt
     // on what the server reports (servers often keep default values).
     const std::string userSpecifiedLocalId = configPtr.getPropertyValue(PROPERTY_NAME_OPCUA_DEVICE_LOCAL_ID);
 
-    const auto username = configPtr.getPropertyValue(PROPERTY_NAME_OPCUA_USERNAME);
-    const auto password = configPtr.getPropertyValue(PROPERTY_NAME_OPCUA_PASSWORD);
+#ifdef DAQMODULES_OPCUA_SDK_3_40
+    const std::string username = configPtr.getPropertyValue(PROPERTY_NAME_OPCUA_USERNAME);
+    const std::string password = configPtr.getPropertyValue(PROPERTY_NAME_OPCUA_PASSWORD);
+#else
+    // The credentials come from the login parameters only - the "Username"/"Password" config properties are ignored
+    const auto credentials = GetLoginCredentials(loginParameters);
+    // no credentials - anonymous connection
+    const std::string username = credentials.hasKey("UserName") ? credentials.get("UserName").toStdString() : "";
+    const std::string password = credentials.hasKey("Password") ? credentials.get("Password").toStdString() : "";
+#endif
     auto client = initOpcuaClient(opcuaConnStr, username, password);
 
     const auto desc = readApplicationDescription(client);
@@ -273,6 +362,28 @@ OpcUaGenericClientModule::DeviceInfoList OpcUaGenericClientModule::readDeviceInf
     return readDeviceInfoFromRootDevice(client, deviceSetDeviceNodeId);
 }
 
+#ifndef DAQMODULES_OPCUA_SDK_3_40
+
+DictPtr<IString, IString> OpcUaGenericClientModule::GetLoginCredentials(const LoginParametersPtr& loginParameters)
+{
+    const StringPtr methodId = loginParameters.getAuthenticationMethod().getId();
+    // "Anonymous" method - no credentials, connect anonymously
+    if (methodId == StandardAnonymousId)
+        return Dict<IString, IString>();
+
+    if (methodId == StandardUserNamePasswordId)
+    {
+        const DictPtr<IString, IString> credentials = loginParameters.getCredentials();
+        if (!credentials.assigned() || !credentials.hasKey("UserName") || !credentials.hasKey("Password"))
+            DAQ_THROW_EXCEPTION(CredentialsRequiredException, "Authentication method \"{}\" requires the \"UserName\" and \"Password\" credentials", methodId);
+        return credentials;
+    }
+
+    DAQ_THROW_EXCEPTION(NotSupportedException, "Authentication method \"{}\" is not supported by the generic OPC UA client", methodId);
+}
+
+#endif
+
 PropertyObjectPtr OpcUaGenericClientModule::populateDefaultConfig(const PropertyObjectPtr& config)
 {
     const auto defConfig = createDefaultConfig();
@@ -329,8 +440,15 @@ DeviceInfoPtr OpcUaGenericClientModule::populateDiscoveredDevice(const MdnsDisco
     cap.setConnectionType("TCP/IP");
     cap.setPrefix(DaqOpcUaGenericDevicePrefix);
     cap.setProtocolVersion(discoveredDevice.getPropertyOrDefault("protocolVersion", ""));
+#ifdef DAQMODULES_OPCUA_SDK_3_40
     if (discoveredDevice.servicePort > 0)
         cap.setPort(discoveredDevice.servicePort);
+#else
+    if (discoveredDevice.servicePort > 0)
+        cap.setAvailableTransportOptions(TransportOptionsAt(discoveredDevice.servicePort));
+    for (const auto& id : discovery_common::DiscoveryUtils::populateAuthenticationMethods(discoveredDevice.getPropertyOrDefault("authMethods", "")))
+        cap.addAuthenticationMethod(id);
+#endif
 
     auto devInfo = populateDiscoveredDeviceInfo(DiscoveryClient::populateDiscoveredInfoProperties, discoveredDevice, cap, createDeviceType());
     devInfo.asPtr<IDeviceInfoConfig>().setName(discoveredDevice.serviceInstance);
@@ -392,6 +510,7 @@ std::shared_ptr<opcua::OpcUaClient> OpcUaGenericClientModule::initOpcuaClient(co
         {
             case UA_STATUSCODE_BADUSERACCESSDENIED:
             case UA_STATUSCODE_BADIDENTITYTOKENINVALID:
+            case UA_STATUSCODE_BADIDENTITYTOKENREJECTED:
                 DAQ_THROW_EXCEPTION(AuthenticationFailedException, e.what());
             default:
                 DAQ_THROW_EXCEPTION(NotFoundException, e.what());
@@ -414,6 +533,7 @@ opcua::OpcUaClient::ApplicationDescription OpcUaGenericClientModule::readApplica
         {
             case UA_STATUSCODE_BADUSERACCESSDENIED:
             case UA_STATUSCODE_BADIDENTITYTOKENINVALID:
+            case UA_STATUSCODE_BADIDENTITYTOKENREJECTED:
                 DAQ_THROW_EXCEPTION(AuthenticationFailedException, e.what());
             default:
                 DAQ_THROW_EXCEPTION(NotFoundException, e.what());
@@ -527,10 +647,18 @@ void OpcUaGenericClientModule::populateDeviceInfo(DeviceInfoPtr deviceInfo,
     deviceInfo.asPtr<IPropertyObjectProtected>().setProtectedPropertyValue("connectionString", connectionString);
     ServerCapabilityConfigPtr configConnectionInfo = deviceInfo.getConfigurationConnectionInfo();
 
+#ifdef DAQMODULES_OPCUA_SDK_3_40
+    const StringPtr connectedString = connectionString;
+    configConnectionInfo.setPort(connectionInfo.port);
+#else
+    // The connection info lists only the option the connection uses, at the port it is connected to
+    const StringPtr connectedString = ReplacePort(connectionString, connectionInfo.port);
+    configConnectionInfo.setAvailableTransportOptions(TransportOptionsAt(connectionInfo.port));
+#endif
     const auto addressInfo = AddressInfoBuilder().setAddress(connectionInfo.host)
                                  .setReachabilityStatus(AddressReachabilityStatus::Reachable)
                                  .setType(connectionInfo.hostType)
-                                 .setConnectionString(connectionString)
+                                 .setConnectionString(connectedString)
                                  .build();
 
     configConnectionInfo.setProtocolId(DaqOpcUaGenericProtocolId)
@@ -538,9 +666,8 @@ void OpcUaGenericClientModule::populateDeviceInfo(DeviceInfoPtr deviceInfo,
         .setProtocolType(ProtocolType::Unknown)
         .setConnectionType("TCP/IP")
         .addAddress(connectionInfo.host)
-        .setPort(connectionInfo.port)
         .setPrefix(DaqOpcUaGenericDevicePrefix)
-        .setConnectionString(connectionString)
+        .setConnectionString(connectedString)
         .addAddressInfo(addressInfo)
         .freeze();
     deviceInfo.addProperty(StringPropertyBuilder("path", connectionInfo.path).setReadOnly(true).build());
@@ -730,14 +857,28 @@ DeviceTypePtr OpcUaGenericClientModule::createDeviceType()
         .setDescription("Network device connected over OpcUa protocol")
         .setConnectionStringPrefix(DaqOpcUaGenericDevicePrefix)
         .setDefaultConfig(createDefaultConfig())
+#ifndef DAQMODULES_OPCUA_SDK_3_40
+        .addAuthenticationMethod(StandardAnonymousAuthenticationMethod())
+        .addAuthenticationMethod(StandardUserNamePasswordAuthenticationMethod())
+        .setAvailableTransportOptions(TransportOptionsAt(DEFAULT_OPCUA_PORT))
+#endif
         .build();
 }
 
 PropertyObjectPtr OpcUaGenericClientModule::createDefaultConfig()
 {
     auto defaultConfig = PropertyObject();
+#ifdef DAQMODULES_OPCUA_SDK_3_40
     defaultConfig.addProperty(StringProperty(PROPERTY_NAME_OPCUA_USERNAME, DEFAULT_OPCUA_USERNAME));
     defaultConfig.addProperty(StringProperty(PROPERTY_NAME_OPCUA_PASSWORD, DEFAULT_OPCUA_PASSWORD));
+#else
+    defaultConfig.addProperty(StringPropertyBuilder(PROPERTY_NAME_OPCUA_USERNAME, DEFAULT_OPCUA_USERNAME)
+                                  .setDescription("Deprecated: supply the credential through the authentication config instead")
+                                  .build());
+    defaultConfig.addProperty(StringPropertyBuilder(PROPERTY_NAME_OPCUA_PASSWORD, DEFAULT_OPCUA_PASSWORD)
+                                  .setDescription("Deprecated: supply the credential through the authentication config instead")
+                                  .build());
+#endif
     {
         auto builder = StringPropertyBuilder(PROPERTY_NAME_OPCUA_DEVICE_LOCAL_ID, String(""))
                            .setDescription("Specifies a local ID for the device. This is used to identify the device within the parent "

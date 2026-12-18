@@ -1,4 +1,6 @@
 ## Features
+- [#54](https://github.com/openDAQ/OpcUaModules/pull/54) List the `tcp` transport option on the OPC UA client types, the server type and the server capability, and connect at the port openDAQ core resolves. A changed `Port` config property of `daq.opcua` takes precedence over the port in the connection string.
+
 - [#22](https://github.com/openDAQ/OpcUaModules/pull/22) Ignore calls to `updateOperationMode` on OPC UA client side.
 
 - [#20](https://github.com/openDAQ/OpcUaModules/pull/20) Support advertising servers via OpcUa with discovery toggling
