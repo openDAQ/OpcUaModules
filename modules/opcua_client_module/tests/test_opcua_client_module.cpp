@@ -1,6 +1,9 @@
 #include <opcua_client_module/module_dll.h>
 #include <opcua_client_module/version.h>
 #include <opendaq/module_ptr.h>
+#include <opendaq/connection_params_factory.h>
+#include <opendaq/login_parameters_factory.h>
+#include <opendaq/authentication_method_factory.h>
 #include <coretypes/common.h>
 #include <coreobjects/property_factory.h>
 #include <coreobjects/property_object_factory.h>
@@ -17,6 +20,15 @@ static ModulePtr CreateModule()
     ModulePtr module;
     createModule(&module, NullContext());
     return module;
+}
+
+static ConnectionParamsPtr anonymousParams(const ModulePtr& module, const StringPtr& connectionString)
+{
+    return ConnectionParamsBuilder()
+        .setComponentType(module.getAvailableDeviceTypes().get("OpenDAQOPCUAConfiguration"))
+        .setConnectionString(connectionString)
+        .setLoginParameters(LoginParametersBuilder().setAuthenticationMethod(StandardAnonymousAuthenticationMethod()).build())
+        .build();
 }
 
 TEST_F(OpcUaClientModuleTest, CreateModule)
@@ -94,21 +106,28 @@ TEST_F(OpcUaClientModuleTest, CreateDeviceConnectionStringEmpty)
 {
     auto module = CreateModule();
 
-    ASSERT_THROW(module.createDevice("", nullptr), InvalidParameterException);
+    ASSERT_THROW(module.createDevice2(nullptr, anonymousParams(module, "")), InvalidParameterException);
 }
 
 TEST_F(OpcUaClientModuleTest, CreateDeviceConnectionStringInvalid)
 {
     auto module = CreateModule();
 
-    ASSERT_THROW(module.createDevice("fdfdfdfdde", nullptr), InvalidParameterException);
+    ASSERT_THROW(module.createDevice2(nullptr, anonymousParams(module, "fdfdfdfdde")), InvalidParameterException);
 }
 
 TEST_F(OpcUaClientModuleTest, CreateDeviceConnectionStringInvalidId)
 {
     auto module = CreateModule();
 
-    ASSERT_THROW(module.createDevice("daqref://devicett3axxr1", nullptr), InvalidParameterException);
+    ASSERT_THROW(module.createDevice2(nullptr, anonymousParams(module, "daqref://devicett3axxr1")), InvalidParameterException);
+}
+
+TEST_F(OpcUaClientModuleTest, PlainCreateNotImplemented)
+{
+    auto module = CreateModule();
+
+    ASSERT_THROW(module.createDevice("daq.opcua://127.0.0.1", nullptr), NotImplementedException);
 }
 
 TEST_F(OpcUaClientModuleTest, GetAvailableComponentTypes)

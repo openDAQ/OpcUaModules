@@ -35,6 +35,7 @@ public:
     DevicePtr onCreateDevice(const StringPtr& connectionString,
                              const ComponentPtr& parent,
                              const PropertyObjectPtr& config) override;
+    DevicePtr onCreateDevice2(const ComponentPtr& parent, const ConnectionParamsPtr& params) override;
     std::string acceptsConnectionParameters(const StringPtr& connectionString);
     Bool onCompleteServerCapability(const ServerCapabilityPtr& source, const ServerCapabilityConfigPtr& target) override;
 
@@ -48,6 +49,9 @@ private:
     };
 
     using DeviceInfoList = std::vector<std::pair<std::string, opcua::OpcUaVariant>>;
+
+    static DictPtr<IString, IString> GetLoginCredentials(const LoginParametersPtr& loginParameters);
+
     static ParsedConnectionInfo formConnectionString(const StringPtr& connectionString);
     static std::shared_ptr<opcua::OpcUaClient> initOpcuaClient(const std::string& url,
                                                                const std::string& username,
