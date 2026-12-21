@@ -173,6 +173,17 @@ TEST_F(OpcUaServerModuleTest, ServerTypeTransportOptions)
     ASSERT_EQ(options.get("tcp").getSecurityMode(), SecurityMode::None);
 }
 
+// A created server has the kind of the module's server type
+TEST_F(OpcUaServerModuleTest, ServerTypeKind)
+{
+    auto module = CreateModule();
+    ASSERT_EQ(module.getAvailableServerTypes().get("OpenDAQOPCUA").getServerKind(), ServerKind::Mirror);
+
+    auto device = CreateTestInstance();
+    const auto server = device.addServer("OpenDAQOPCUA", CreateServerConfig(device));
+    ASSERT_EQ(server.getServerType().getServerKind(), ServerKind::Mirror);
+}
+
 // The capability lists the option at the port the server listens on
 TEST_F(OpcUaServerModuleTest, ServerCapabilityTransportOptions)
 {

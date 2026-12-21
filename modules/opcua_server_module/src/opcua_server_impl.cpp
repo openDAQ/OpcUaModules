@@ -18,7 +18,11 @@ static constexpr Int DefaultPort = 4840;
 OpcUaServerImpl::OpcUaServerImpl(const DevicePtr& rootDevice,
                                  const PropertyObjectPtr& config,
                                  const ContextPtr& context)
+#ifdef DAQMODULES_OPCUA_SDK_3_40
     : Server("OpenDAQOPCUA", config, rootDevice, context)
+#else
+    : Server(createType(context), config, rootDevice, context)
+#endif
     , server(rootDevice, context)
     , context(context)
 {
@@ -106,6 +110,7 @@ ServerTypePtr OpcUaServerImpl::createType(const ContextPtr& context)
         .setName("openDAQ OPC UA server")
         .setDescription("Publishes device structure over OPC UA protocol")
         .setDefaultConfig(OpcUaServerImpl::createDefaultConfig(context))
+        .setServerKind(ServerKind::Mirror)
         .setAvailableTransportOptions(TmsServer::TransportOptionsAt(DefaultPort))
         .build()
         .asPtr<IServerType>();
