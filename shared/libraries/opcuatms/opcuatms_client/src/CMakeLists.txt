@@ -130,6 +130,11 @@ opendaq_target_pch(${LIB_NAME}
     <opcuatms/core_types_utils.h>
 )
 
+if (${REPO_OPTION_PREFIX}_SDK_3_40)
+    # operator| of enums is not constexpr in openDAQ 3.40. In a unity build GCC finds it inside fmt, because another file
+    # of the batch has `using namespace daq`, and rejects the "{:.2f}" format of this file.
+    set_source_files_properties(tms_client.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
+endif()
 opendaq_target_unity_libs(${LIB_NAME} BATCH_SIZE 4)
 
 

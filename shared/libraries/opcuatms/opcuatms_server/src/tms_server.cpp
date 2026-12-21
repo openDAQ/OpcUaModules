@@ -5,6 +5,9 @@
 #include <opendaq/device_info_factory.h>
 #include <opendaq/device_info_internal_ptr.h>
 #include <coreobjects/property_factory.h>
+#ifndef DAQMODULES_OPCUA_SDK_3_40
+#include <opendaq/transport_option_factory.h>
+#endif
 
 using namespace daq::opcua;
 using namespace daq::opcua::tms;
@@ -37,6 +40,16 @@ void TmsServer::setOpcUaPath(const std::string& path)
 {
     this->opcUaPath = path;
 }
+
+#ifndef DAQMODULES_OPCUA_SDK_3_40
+DictPtr<IString, ITransportOption> TmsServer::TransportOptionsAt(Int port)
+{
+    auto options = Dict<IString, ITransportOption>();
+    // TODO: Lock in the transport option ID before the openDAQ 3.50 release
+    options.set("tcp", TransportOptionBuilder("tcp").setPort(port).setDescription("OPC UA TCP").build());
+    return options;
+}
+#endif
 
 void TmsServer::start()
 {
@@ -74,7 +87,11 @@ void TmsServer::start()
     auto serverCapability = ServerCapability("OpenDAQOPCUAConfiguration", "OpenDAQOPCUA", ProtocolType::Configuration);
     serverCapability.setPrefix("daq.opcua");
     serverCapability.setConnectionType("TCP/IP");
+#ifdef DAQMODULES_OPCUA_SDK_3_40
     serverCapability.setPort(opcUaPort);
+#else
+    serverCapability.setAvailableTransportOptions(TransportOptionsAt(opcUaPort));
+#endif
     serverCapability.addProperty(StringProperty("Path", opcUaPath == "/" ? "" : opcUaPath));
     info.asPtr<IDeviceInfoInternal>(true).addServerCapability(serverCapability);
 

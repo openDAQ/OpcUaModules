@@ -36,6 +36,10 @@ target_link_libraries(${LIB_NAME} PUBLIC  ${OPENDAQ_SDK_TARGET_NAMESPACE}::opend
                                   PRIVATE ${OPENDAQ_SDK_TARGET_NAMESPACE}::opcuatms_server
 )
 
+if (${REPO_OPTION_PREFIX}_SDK_3_40)
+    target_compile_definitions(${LIB_NAME} PUBLIC ${REPO_OPTION_PREFIX}_SDK_3_40)
+endif()
+
 if (MSVC)
     target_compile_options(${LIB_NAME} PRIVATE /bigobj)
 endif()
