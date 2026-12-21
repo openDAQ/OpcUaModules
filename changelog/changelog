@@ -1,6 +1,8 @@
 ## Features
 - [#54](https://github.com/openDAQ/OpcUaModules/pull/54) List the `tcp` transport option on the OPC UA client types, the server type and the server capability, and connect at the port openDAQ core resolves. A changed `Port` config property of `daq.opcua` takes precedence over the port in the connection string.
 
+- [#48](https://github.com/openDAQ/OpcUaModules/pull/48) Take the credentials of the OPC UA client modules from the authentication config and advertise the `Anonymous` and `UserNamePassword` methods. Deprecate the `Username` and `Password` config properties.
+
 - [#22](https://github.com/openDAQ/OpcUaModules/pull/22) Ignore calls to `updateOperationMode` on OPC UA client side.
 
 - [#20](https://github.com/openDAQ/OpcUaModules/pull/20) Support advertising servers via OpcUa with discovery toggling
@@ -16,3 +18,4 @@
 - [#2](https://github.com/openDAQ/OpcUaModules/pull/2) Import commit history from openDAQ SDK.
 - [#1](https://github.com/openDAQ/OpcUaModules/pull/1) Project initial version.
 - [#37](https://github.com/openDAQ/OpcUaModules/pull/37) Precompiled headers and unity builds through opendaq-cmake-utils v1.1.0.
+- [#50](https://github.com/openDAQ/OpcUaModules/pull/50) Support building against openDAQ 3.40, with the code that needs openDAQ 3.50 compiled out.
